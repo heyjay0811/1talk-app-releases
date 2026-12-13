@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>1talk-app — 앱 설치</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 60px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Malgun Gothic", sans-serif;
+    background: #f5f7fa; color: #1e293b;
+  }
+  .wrap { max-width: 480px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: #64748b; font-size: 14px; margin: 0 0 24px; }
+  .card {
+    background: #fff; border-radius: 16px; padding: 20px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.08); margin-bottom: 16px;
+  }
+  .card.master { border: 2px solid #ea580c; }
+  .badge { display: inline-block; font-size: 12px; font-weight: 800; color: #ea580c; margin-bottom: 6px; }
+  .download-btn {
+    display: block; text-align: center; text-decoration: none;
+    background: #3d7fcc; color: #fff; font-weight: 700; font-size: 16px;
+    padding: 16px; border-radius: 12px; margin-top: 12px;
+  }
+  .master .download-btn { background: #ea580c; }
+  .download-btn:active { filter: brightness(0.9); }
+  .ver-line { font-size: 13px; color: #94a3b8; }
+  .update-label { font-size: 12px; color: #3d7fcc; font-weight: 700; margin-top: 12px; }
+  .update-desc {
+    font-size: 15px; color: #1e293b; font-weight: 600; line-height: 1.5;
+    margin-top: 4px; padding: 10px 12px; background: #f0f5fa; border-radius: 10px;
+  }
+  .note { font-size: 12px; color: #94a3b8; margin-top: 16px; line-height: 1.6; }
+  h2 { font-size: 15px; color: #475569; margin: 24px 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td { padding: 8px 4px; border-bottom: 1px solid #eef1f5; }
+  td.date { color: #94a3b8; white-space: nowrap; }
+  td.msg { color: #1e293b; }
+  .empty { color: #94a3b8; font-size: 13px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>1talk-app</h1>
+    <p class="sub">일톡 — 오더 매칭 · 채팅 앱 설치 페이지</p>
+
+    <!-- 마스터 시험판 — 주소 끝이 #master일 때만 보인다(마스터 폰 배너가 이 주소로 보낸다) -->
+    <div class="card master" id="master-card" hidden>
+      <span class="badge">마스터 시험판 · 아직 테스터에게 공개 전</span>
+      <div id="master-info"></div>
+      <a class="download-btn" href="next.apk" download>⬇ 시험판 설치하기 (.apk)</a>
+    </div>
+
+    <div class="card">
+      <div id="current-info">불러오는 중…</div>
+      <a class="download-btn" id="latest-btn" href="latest.apk" download hidden>⬇ 최신 판 설치하기 (.apk)</a>
+      <div class="note">
+        Android 기기에서 열어야 설치됩니다. 「출처를 알 수 없는 앱」 설치 허용이 한 번 필요할 수 있어요.
+        이미 깔려 있으면 「업데이트」로 뜨는 게 정상입니다(같은 서명).
+      </div>
+    </div>
+
+    <h2>지난 판</h2>
+    <div class="card">
+      <table><tbody id="history-body"></tbody></table>
+      <div class="empty" id="empty">아직 공개된 판이 없어요.</div>
+    </div>
+  </div>
+
+  <script>
+    // 안내 글을 그대로 innerHTML에 넣으면 <,>,& 같은 글자가 깨질 수 있어 바꿔 넣는다 //
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+      }[c]));
+    }
+    // 빌드 기록은 UTC로 적혀 있다 — 보는 사람의 로컬 시간으로 바꿔 보인다 //
+    function localTime(iso) {
+      const d = new Date(iso);
+      return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('sv-SE', { hour12: false }).slice(0, 16);
+    }
+    const byVc = (a, b) => Number(b.versionCode) - Number(a.versionCode);
+    const card = b => `<div class="ver-line">${esc(b.versionCode)}번 판 · ${esc(localTime(b.date))}</div>` +
+      `<div class="update-label">이번 판에서 달라진 점</div><div class="update-desc">${esc(b.message)}</div>`;
+
+    fetch('builds.json?_=' + Date.now())
+      .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(raw => {
+        const builds = (Array.isArray(raw) ? raw : []).filter(b => Number.isInteger(Number(b.versionCode)) && Number(b.versionCode) > 0);
+        const pub = builds.filter(b => b.public === true).sort(byVc);
+        const cur = document.getElementById('current-info');
+
+        // 마스터 시험판 — 가장 큰 판이 「공개 전」일 때만 //
+        if (location.hash === '#master') {
+          const top = [...builds].sort(byVc)[0];
+          if (top && top.public !== true) {
+            document.getElementById('master-info').innerHTML = card(top);
+            document.getElementById('master-card').hidden = false;
+          }
+        }
+
+        // 테스터용 — 공개된 판만 보인다. 아직 없으면 받기 단추를 숨긴다(latest.apk가 없어 404가 난다) //
+        if (pub.length === 0) { cur.textContent = '아직 공개된 판이 없어요.'; return; }
+        cur.innerHTML = card(pub[0]);
+        document.getElementById('latest-btn').hidden = false;
+        document.getElementById('empty').hidden = true;
+        const body = document.getElementById('history-body');
+        for (const b of pub) {
+          const tr = document.createElement('tr');
+          tr.innerHTML = `<td class="date">${esc(localTime(b.date))}</td><td class="msg">${esc(b.versionCode)}번 ${esc(b.message)}</td>`;
+          body.appendChild(tr);
+        }
+      })
+      .catch(e => {
+        console.warn('[releases-page] 빌드 기록을 못 받았다', e);
+        document.getElementById('current-info').textContent = '판 정보를 불러오지 못했어요. 잠시 뒤 새로 고쳐 주세요.';
+      });
+  </script>
+</body>
+</html>
